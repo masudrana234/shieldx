@@ -5,6 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -102,10 +105,33 @@ class ShieldVpnService : VpnService() {
         return buildUdpResponse(packet, ihl, srcPort, dstPort, responseDns)
     }
 
+    /**
+     * Open the HTTPS request on a physical underlying network, not the VPN network.
+     * Otherwise resolving the DoH hostname would itself be sent to the synthetic
+     * DNS server handled by this service, creating a DNS-resolution loop.
+     */
+    private fun openUnderlyingDohConnection(): HttpURLConnection {
+        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val candidates: List<Pair<Network, NetworkCapabilities>> = connectivity.allNetworks.mapNotNull { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                network to capabilities
+            } else {
+                null
+            }
+        }
+        val underlying = candidates
+            .sortedByDescending { it.second.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }
+            .firstOrNull()?.first
+            ?: throw IllegalStateException("No connected underlying network is available")
+        return underlying.openConnection(URL(dohEndpoint)) as HttpURLConnection
+    }
+
     private fun queryDoh(dns: ByteArray): ByteArray? {
         var connection: HttpURLConnection? = null
         return try {
-            connection = (URL(dohEndpoint).openConnection() as HttpURLConnection).apply {
+            connection = openUnderlyingDohConnection().apply {
                 connectTimeout = 8000
                 readTimeout = 8000
                 requestMethod = "POST"
