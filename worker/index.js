@@ -21,6 +21,43 @@ function decodeBase64Url(value) {
   return Uint8Array.from(binary, c => c.charCodeAt(0));
 }
 
+const NSFW_LIST_URL = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/nsfw.txt";
+const NSFW_CACHE_KEY = new Request("https://shieldx-internal.invalid/cache/nsfw-v1");
+
+async function getNsfwDomains() {
+  try {
+    const cache = caches.default;
+    const cached = await cache.match(NSFW_CACHE_KEY);
+    if (cached) return new Set((await cached.text()).split("\\n").filter(Boolean));
+
+    const response = await fetch(NSFW_LIST_URL, {
+      headers: { "user-agent": "ShieldX-DNS/0.3 (+https://github.com/masudrana234/shieldx)" },
+      cf: { cacheTtl: 21600, cacheEverything: true }
+    });
+    if (!response.ok) throw new Error("NSFW feed HTTP " + response.status);
+    const text = await response.text();
+    const domains = new Set();
+    for (const raw of text.split(/\\r?\\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith("!") || line.startsWith("#") || line.startsWith("[")) continue;
+      const adblock = line.match(/^\\|\\|([a-z0-9.-]+)\\^/i);
+      if (adblock) { domains.add(adblock[1].toLowerCase()); continue; }
+      const hosts = line.match(/^(?:0\\.0\\.0\\.0|127\\.0\\.0\\.1)\\s+([a-z0-9.-]+)$/i);
+      if (hosts) domains.add(hosts[1].toLowerCase());
+    }
+    if (domains.size < 1000) throw new Error("NSFW feed parsed unexpectedly small");
+    const body = [...domains].join("\\n");
+    await cache.put(NSFW_CACHE_KEY, new Response(body, {
+      headers: { "content-type": "text/plain", "cache-control": "public, max-age=21600" }
+    }));
+    return domains;
+  } catch {
+    const cached = await caches.default.match(NSFW_CACHE_KEY);
+    if (cached) return new Set((await cached.text()).split("\\n").filter(Boolean));
+    return new Set();
+  }
+}
+
 async function handleDns(request, env) {
   let query;
   if (request.method === "POST") {
@@ -46,7 +83,7 @@ async function handleDns(request, env) {
     return new Response("Malformed DNS question", { status: 400, headers: CORS });
   }
 
-  if (isBlocked(hostname, BLOCKED_DOMAINS)) {
+  const nsfwDomains = await getNsfwDomains();\n  if (isBlocked(hostname, BLOCKED_DOMAINS) || isBlocked(hostname, nsfwDomains)) {
     return new Response(makeNxDomain(query), {
       status: 200,
       headers: {
