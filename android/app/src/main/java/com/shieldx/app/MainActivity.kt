@@ -140,10 +140,10 @@ class MainActivity : Activity() {
         }
         root.addView(features, lpTop())
 
-        root.addView(text("Important: DNS filtering covers supported DNS requests only. Apps using their own encrypted DNS, another VPN, direct IP connections, IPv6 or unsupported DNS transports may bypass filtering. ShieldX is not antivirus software or a guaranteed parental-control solution.", 11f, muted).apply {
+        root.addView(text("Adult mode also uses a family-safe DNS resolver. DNS filtering cannot silently change SafeSearch / Restricted Mode inside every installed browser. Those browser controls must be enabled in each browser or managed using Android enterprise device-owner controls. Apps using private DNS, another VPN, direct IPs or unsupported transports may bypass filtering.", 11f, muted).apply {
             setPadding(dp(3), dp(18), dp(3), 0)
         })
-        root.addView(text("SHIELDX  •  VERSION 0.4.0", 10f, muted, true).apply {
+        root.addView(text("SHIELDX  •  VERSION 0.4.1", 10f, muted, true).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(22), 0, 0)
         })
