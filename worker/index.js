@@ -137,7 +137,7 @@ export default {
     if (url.pathname === "/") return json({
       name: "ShieldX DNS",
       status: "running",
-      version: "0.4.0",
+      version: "0.5.0",
       features: ["encrypted-dns", "ad-tracker-filter", "adult-filter", "google-bing-safesearch", "youtube-restricted-mode"],
       blockedDomainCount: BLOCKED_DOMAINS.size
     });
