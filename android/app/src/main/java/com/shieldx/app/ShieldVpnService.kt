@@ -121,35 +121,56 @@ class ShieldVpnService : VpnService() {
     }
 
     private fun queryDoh(dns: ByteArray): ByteArray? {
-        var connection: HttpURLConnection? = null
-        return try {
-            val adult = if (prefs.getBoolean("adult_filter", false)) "1" else "0"
-            val endpoint = "$dohEndpoint?adult=$adult"
-            connection = openUnderlyingDohConnection(endpoint).apply {
-                connectTimeout = 8000
-                readTimeout = 8000
-                requestMethod = "POST"
-                doOutput = true
-                setRequestProperty("Content-Type", "application/dns-message")
-                setRequestProperty("Accept", "application/dns-message")
-                setFixedLengthStreamingMode(dns.size)
-            }
-            connection.outputStream.use { it.write(dns) }
-            val code = connection.responseCode
-            if (code != 200 || !connection.contentType.orEmpty().lowercase().contains("application/dns-message")) {
-                null
-            } else {
+        val adultEnabled = prefs.getBoolean("adult_filter", false)
+        val endpoints = if (adultEnabled) {
+            listOf(
+                "$dohEndpoint?adult=1",
+                "https://family.cloudflare-dns.com/dns-query"
+            )
+        } else {
+            listOf(
+                "$dohEndpoint?adult=0",
+                "https://cloudflare-dns.com/dns-query"
+            )
+        }
+
+        // Fail over to a public DoH resolver if ShieldX Worker is unavailable.
+        // This avoids silently dropping every DNS packet and breaking browsing.
+        for (endpoint in endpoints) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = openUnderlyingDohConnection(endpoint).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    requestMethod = "POST"
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/dns-message")
+                    setRequestProperty("Accept", "application/dns-message")
+                    setFixedLengthStreamingMode(dns.size)
+                }
+                connection.outputStream.use { it.write(dns) }
+                if (connection.responseCode != 200 ||
+                    !connection.contentType.orEmpty().lowercase().contains("application/dns-message")) {
+                    continue
+                }
+                val response = connection.inputStream.use { it.readBytes() }
+                if (response.size < 12) continue
+
                 prefs.edit().putLong("queries", prefs.getLong("queries", 0) + 1).apply()
                 if (connection.getHeaderField("X-ShieldX-Blocked") == "1") {
                     prefs.edit().putLong("blocked", prefs.getLong("blocked", 0) + 1).apply()
                 }
-                connection.inputStream.use { it.readBytes() }
+                return response
+            } catch (_: Exception) {
+                // Try the next encrypted resolver.
+            } finally {
+                connection?.disconnect()
             }
-        } catch (_: Exception) {
-            null
-        } finally {
-            connection?.disconnect()
         }
+        // Keep failure visible in stats; the caller drops this DNS packet only
+        // when both encrypted resolvers are unreachable.
+        prefs.edit().putLong("dns_errors", prefs.getLong("dns_errors", 0) + 1).apply()
+        return null
     }
 
     private fun openUnderlyingDohConnection(endpoint: String): HttpURLConnection {
