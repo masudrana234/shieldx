@@ -121,21 +121,18 @@ class ShieldVpnService : VpnService() {
     }
 
     private fun queryDoh(dns: ByteArray): ByteArray? {
-        val adultEnabled = prefs.getBoolean("adult_filter", false)
-        val endpoints = if (adultEnabled) {
-            listOf(
-                "$dohEndpoint?adult=1",
-                "https://family.cloudflare-dns.com/dns-query"
-            )
-        } else {
-            listOf(
-                "$dohEndpoint?adult=0",
-                "https://cloudflare-dns.com/dns-query"
-            )
+        val legacyAdult = prefs.getBoolean("adult_filter", false)
+        val level = prefs.getString("protection_level", if (legacyAdult) "moderate" else "basic")
+            ?.takeIf { it in listOf("basic", "moderate", "strong") } ?: "basic"
+        val fallbackEndpoint = when (level) {
+            "strong" -> "https://doh.cleanbrowsing.org/doh/family-filter/"
+            "moderate" -> "https://doh.cleanbrowsing.org/doh/adult-filter/"
+            else -> "https://cloudflare-dns.com/dns-query"
         }
+        val endpoints = listOf("$dohEndpoint?level=$level", fallbackEndpoint)
 
-        // Fail over to a public DoH resolver if ShieldX Worker is unavailable.
-        // This avoids silently dropping every DNS packet and breaking browsing.
+        // Fallback preserves the selected protection level. In Moderate/Strong
+        // mode we never downgrade to an unrestricted public resolver.
         for (endpoint in endpoints) {
             var connection: HttpURLConnection? = null
             try {
@@ -167,8 +164,8 @@ class ShieldVpnService : VpnService() {
                 connection?.disconnect()
             }
         }
-        // Keep failure visible in stats; the caller drops this DNS packet only
-        // when both encrypted resolvers are unreachable.
+        // Keep failure visible in stats. Protected modes fail closed rather than
+        // silently allowing unfiltered DNS when both protected resolvers fail.
         prefs.edit().putLong("dns_errors", prefs.getLong("dns_errors", 0) + 1).apply()
         return null
     }
