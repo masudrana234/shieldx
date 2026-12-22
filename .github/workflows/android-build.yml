@@ -1,12 +1,19 @@
-name: Android debug build
+name: ShieldX Android APK
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - "android/**"
+      - "worker/**"
       - ".github/workflows/android-build.yml"
+      - "README.md"
+
+permissions:
+  contents: write
+
 jobs:
-  assemble-debug:
+  build-and-publish:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,10 +25,27 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Build debug APK
-        run: gradle -p android assembleDebug
-      - name: Upload debug APK
+        run: gradle -p android --no-daemon clean assembleDebug
+      - name: Verify APK
+        run: |
+          test -s android/app/build/outputs/apk/debug/app-debug.apk
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/aapt dump badging android/app/build/outputs/apk/debug/app-debug.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk ShieldX-latest.apk
+      - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: shieldx-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          name: ShieldX-latest-APK
+          path: ShieldX-latest.apk
+          retention-days: 30
+      - name: Publish latest APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: ShieldX Latest APK
+          body: |
+            Automatically generated experimental ShieldX APK from the latest successful main-branch build.
+            This is a debug-signed test build, not a production release.
+          files: ShieldX-latest.apk
+          make_latest: true
+          prerelease: false
+          fail_on_unmatched_files: true
