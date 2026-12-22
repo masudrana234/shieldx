@@ -4,7 +4,8 @@ import { makeNxDomain, readQuestionName } from "./dns.js";
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Accept"
+  "Access-Control-Allow-Headers": "Content-Type, Accept",
+  "Access-Control-Expose-Headers": "X-ShieldX-Blocked"
 };
 
 function json(data, status = 200) {
@@ -22,38 +23,41 @@ function decodeBase64Url(value) {
 }
 
 const NSFW_LIST_URL = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/nsfw.txt";
-const NSFW_CACHE_KEY = new Request("https://shieldx-internal.invalid/cache/nsfw-v1");
+const NSFW_CACHE_KEY = new Request("https://shieldx-internal.invalid/cache/nsfw-v2");
 
 async function getNsfwDomains() {
+  const cache = caches.default;
   try {
-    const cache = caches.default;
     const cached = await cache.match(NSFW_CACHE_KEY);
-    if (cached) return new Set((await cached.text()).split("\\n").filter(Boolean));
+    if (cached) return new Set((await cached.text()).split("\n").filter(Boolean));
 
     const response = await fetch(NSFW_LIST_URL, {
-      headers: { "user-agent": "ShieldX-DNS/0.3 (+https://github.com/masudrana234/shieldx)" },
+      headers: { "user-agent": "ShieldX-DNS/0.4 (+https://github.com/masudrana234/shieldx)" },
       cf: { cacheTtl: 21600, cacheEverything: true }
     });
     if (!response.ok) throw new Error("NSFW feed HTTP " + response.status);
-    const text = await response.text();
+
+    const source = await response.text();
     const domains = new Set();
-    for (const raw of text.split(/\\r?\\n/)) {
+    for (const raw of source.split(/\r?\n/)) {
       const line = raw.trim();
       if (!line || line.startsWith("!") || line.startsWith("#") || line.startsWith("[")) continue;
-      const adblock = line.match(/^\\|\\|([a-z0-9.-]+)\\^/i);
-      if (adblock) { domains.add(adblock[1].toLowerCase()); continue; }
-      const hosts = line.match(/^(?:0\\.0\\.0\\.0|127\\.0\\.0\\.1)\\s+([a-z0-9.-]+)$/i);
+      const adblock = line.match(/^\|\|([a-z0-9.-]+)\^/i);
+      if (adblock) {
+        domains.add(adblock[1].toLowerCase());
+        continue;
+      }
+      const hosts = line.match(/^(?:0\.0\.0\.0|127\.0\.0\.1)\s+([a-z0-9.-]+)$/i);
       if (hosts) domains.add(hosts[1].toLowerCase());
     }
     if (domains.size < 1000) throw new Error("NSFW feed parsed unexpectedly small");
-    const body = [...domains].join("\\n");
-    await cache.put(NSFW_CACHE_KEY, new Response(body, {
+    await cache.put(NSFW_CACHE_KEY, new Response([...domains].join("\n"), {
       headers: { "content-type": "text/plain", "cache-control": "public, max-age=21600" }
     }));
     return domains;
   } catch {
-    const cached = await caches.default.match(NSFW_CACHE_KEY);
-    if (cached) return new Set((await cached.text()).split("\\n").filter(Boolean));
+    const cached = await cache.match(NSFW_CACHE_KEY);
+    if (cached) return new Set((await cached.text()).split("\n").filter(Boolean));
     return new Set();
   }
 }
@@ -83,13 +87,18 @@ async function handleDns(request, env) {
     return new Response("Malformed DNS question", { status: 400, headers: CORS });
   }
 
-  const nsfwDomains = await getNsfwDomains();\n  if (isBlocked(hostname, BLOCKED_DOMAINS) || isBlocked(hostname, nsfwDomains)) {
+  const adultEnabled = new URL(request.url).searchParams.get("adult") === "1";
+  const blockedByStandard = isBlocked(hostname, BLOCKED_DOMAINS);
+  const blockedByAdult = adultEnabled && isBlocked(hostname, await getNsfwDomains());
+
+  if (blockedByStandard || blockedByAdult) {
     return new Response(makeNxDomain(query), {
       status: 200,
       headers: {
         ...CORS,
         "content-type": "application/dns-message",
-        "cache-control": "public, max-age=60"
+        "cache-control": "public, max-age=60",
+        "X-ShieldX-Blocked": "1"
       }
     });
   }
@@ -114,16 +123,20 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-    if (url.pathname === "/health") return json({ ok: true, service: "ShieldX DNS", version: "0.1.0" });
+    if (url.pathname === "/health") return json({ ok: true, service: "ShieldX DNS", version: "0.4.0" });
     if (url.pathname === "/") return json({
       name: "ShieldX DNS",
       status: "running",
-      endpoints: { health: "/health", doh: "/dns-query" },
+      version: "0.4.0",
+      features: ["encrypted-dns", "ad-tracker-filter", "optional-adult-filter"],
       blockedDomainCount: BLOCKED_DOMAINS.size
     });
     if (url.pathname === "/dns-query" && ["GET", "POST"].includes(request.method)) {
-      try { return await handleDns(request, env); }
-      catch { return new Response("DNS processing failed", { status: 502, headers: CORS }); }
+      try {
+        return await handleDns(request, env);
+      } catch {
+        return new Response("DNS processing failed", { status: 502, headers: CORS });
+      }
     }
     return json({ error: "Not found" }, 404);
   }
