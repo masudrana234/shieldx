@@ -1,6 +1,17 @@
 name: Deploy ShieldX DNS Worker
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "worker/**"
+      - "wrangler.toml"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/deploy.yml"
+
+permissions:
+  contents: read
 
 jobs:
   deploy:
