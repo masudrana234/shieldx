@@ -11,8 +11,9 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
@@ -25,7 +26,7 @@ class MainActivity : Activity() {
     private val muted = Color.rgb(153, 169, 190)
     private lateinit var status: TextView
     private lateinit var stats: TextView
-    private lateinit var adultSwitch: Switch
+    private lateinit var protectionGroup: RadioGroup
 
     private val prefs by lazy { getSharedPreferences("shieldx", MODE_PRIVATE) }
 
@@ -94,30 +95,48 @@ class MainActivity : Activity() {
         hero.addView(actions)
         root.addView(hero)
 
-        val adult = card()
-        val adultHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val adultText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        adultText.addView(text("Adult content filter", 17f, white, true))
-        adultText.addView(text("Block known adult / NSFW domains", 12f, muted).apply {
-            setPadding(0, dp(4), 0, 0)
+        val protection = card()
+        protection.addView(text("CONTENT PROTECTION", 11f, muted, true))
+        protection.addView(text("Choose your protection level", 17f, white, true).apply {
+            setPadding(0, dp(8), 0, dp(5))
         })
-        adultHeader.addView(adultText, LinearLayout.LayoutParams(0, -2, 1f))
-        adultSwitch = Switch(this).apply {
-            isChecked = prefs.getBoolean("adult_filter", false)
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean("adult_filter", checked).apply()
-                Toast.makeText(this@MainActivity, if (checked) "Adult filtering enabled" else "Adult filtering disabled", Toast.LENGTH_SHORT).show()
+        protectionGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+            val saved = prefs.getString("protection_level",
+                if (prefs.getBoolean("adult_filter", false)) "moderate" else "basic") ?: "basic"
+            val choices = listOf(
+                "basic" to "Standard — ads, trackers and basic DNS protection",
+                "moderate" to "Moderate — adult blocking + Google/Bing SafeSearch",
+                "strong" to "Strong — Moderate + YouTube Restricted Mode"
+            )
+            choices.forEach { (value, label) ->
+                val radio = RadioButton(this@MainActivity).apply {
+                    text = label
+                    textSize = 13f
+                    setTextColor(white)
+                    buttonTintList = android.content.res.ColorStateList.valueOf(mint)
+                    tag = value
+                    setPadding(0, dp(5), 0, dp(5))
+                    id = View.generateViewId()
+                    isChecked = value == saved
+                }
+                addView(radio)
+            }
+            setOnCheckedChangeListener { group, checkedId ->
+                val selected = group.findViewById<RadioButton>(checkedId)?.tag as? String ?: "basic"
+                prefs.edit()
+                    .putString("protection_level", selected)
+                    .putBoolean("adult_filter", selected != "basic")
+                    .apply()
+                Toast.makeText(this@MainActivity, "Protection: " + selected.uppercase(), Toast.LENGTH_SHORT).show()
             }
         }
-        adultHeader.addView(adultSwitch)
-        adult.addView(adultHeader)
-        adult.addView(text("OFF keeps adult filtering disabled. Your standard ad / tracker DNS blocklist remains active. Changes apply to the next DNS request.", 12f, muted).apply {
-            setPadding(0, dp(12), 0, 0)
-        })
-        root.addView(adult, lpTop())
+        protection.addView(protectionGroup)
+        protection.addView(text(
+            "Moderate uses CleanBrowsing Adult DNS to enforce Google and Bing SafeSearch. Strong uses CleanBrowsing Family DNS, which also enforces YouTube Restricted Mode. These DNS protections also apply in Chrome Incognito when the browser uses ShieldX DNS.",
+            12f, muted
+        ).apply { setPadding(0, dp(8), 0, 0) })
+        root.addView(protection, lpTop())
 
         val statsCard = card()
         statsCard.addView(text("NETWORK ACTIVITY", 11f, muted, true))
@@ -140,10 +159,10 @@ class MainActivity : Activity() {
         }
         root.addView(features, lpTop())
 
-        root.addView(text("Adult mode also uses a family-safe DNS resolver. DNS filtering cannot silently change SafeSearch / Restricted Mode inside every installed browser. Those browser controls must be enabled in each browser or managed using Android enterprise device-owner controls. Apps using private DNS, another VPN, direct IPs or unsupported transports may bypass filtering.", 11f, muted).apply {
+        root.addView(text("Protection applies to DNS requests routed through ShieldX. A separate VPN, custom browser Secure DNS, IPv6/direct-IP traffic or unsupported DNS transports may bypass this DNS-only prototype. Keep Chrome Secure DNS on system/default provider for ShieldX filtering.", 11f, muted).apply {
             setPadding(dp(3), dp(18), dp(3), 0)
         })
-        root.addView(text("SHIELDX  •  VERSION 0.4.1", 10f, muted, true).apply {
+        root.addView(text("SHIELDX  •  VERSION 0.5.0", 10f, muted, true).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(22), 0, 0)
         })
@@ -200,8 +219,13 @@ class MainActivity : Activity() {
         status.text = if (active) "●  Protection active" else "●  Not connected"
         status.setTextColor(if (active) mint else white)
         stats.text = "DNS queries  ${prefs.getLong("queries", 0)}     Blocked  ${prefs.getLong("blocked", 0)}"
-        if (::adultSwitch.isInitialized && adultSwitch.isChecked != prefs.getBoolean("adult_filter", false)) {
-            adultSwitch.isChecked = prefs.getBoolean("adult_filter", false)
+        if (::protectionGroup.isInitialized) {
+            val selected = prefs.getString("protection_level",
+                if (prefs.getBoolean("adult_filter", false)) "moderate" else "basic") ?: "basic"
+            for (i in 0 until protectionGroup.childCount) {
+                val child = protectionGroup.getChildAt(i) as? RadioButton ?: continue
+                child.isChecked = child.tag == selected
+            }
         }
     }
 
