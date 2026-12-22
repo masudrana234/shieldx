@@ -1,4 +1,4 @@
-// Starter blocklist only. Keep entries as hostnames, not URLs.
+// Hostname-based DNS blocklist. Matching is O(number of hostname labels), not O(list size).
 export const BLOCKED_DOMAINS = new Set([
   "doubleclick.net",
   "googlesyndication.com",
@@ -16,11 +16,13 @@ export function normalizeHostname(hostname = "") {
 }
 
 export function isBlocked(hostname, blocklist = BLOCKED_DOMAINS) {
-  const host = normalizeHostname(hostname);
+  let host = normalizeHostname(hostname);
   if (!host) return false;
-  for (const domain of blocklist) {
-    const entry = normalizeHostname(domain);
-    if (host === entry || host.endsWith("." + entry)) return true;
+  while (host) {
+    if (blocklist.has(host)) return true;
+    const dot = host.indexOf(".");
+    if (dot < 0) break;
+    host = host.slice(dot + 1);
   }
   return false;
 }
