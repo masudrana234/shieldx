@@ -103,7 +103,7 @@ async function handleDns(request, env) {
     });
   }
 
-  const upstream = env.UPSTREAM_DOH || "https://cloudflare-dns.com/dns-query";
+  const upstream = env.UPSTREAM_DOH || (adultEnabled\n    ? "https://family.cloudflare-dns.com/dns-query"\n    : "https://cloudflare-dns.com/dns-query");
   const upstreamResponse = await fetch(upstream, {
     method: "POST",
     headers: { "content-type": "application/dns-message", "accept": "application/dns-message" },
