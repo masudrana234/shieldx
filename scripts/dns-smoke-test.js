@@ -22,13 +22,18 @@ function parseResponse(bytes, expectedId) {
   return { rcode: flags & 0x000f, answers: view.getUint16(6) };
 }
 
-async function lookup(hostname, id) {
+async function lookup(hostname, id, method = "GET") {
   const query = dnsQuery(hostname, id);
   const encoded = Buffer.from(query).toString("base64url");
-  const response = await fetch(`${endpoint}?dns=${encoded}`, {
-    headers: { accept: "application/dns-message" }
+  const response = await fetch(method === "GET" ? `${endpoint}?dns=${encoded}` : endpoint, {
+    method,
+    headers: {
+      accept: "application/dns-message",
+      ...(method === "POST" ? { "content-type": "application/dns-message" } : {})
+    },
+    ...(method === "POST" ? { body: query } : {})
   });
-  if (!response.ok) throw new Error(`${hostname}: HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`${hostname} (${method}): HTTP ${response.status}`);
   const type = response.headers.get("content-type") || "";
   if (!type.includes("application/dns-message")) {
     throw new Error(`${hostname}: unexpected content-type ${type}`);
@@ -36,14 +41,14 @@ async function lookup(hostname, id) {
   return parseResponse(new Uint8Array(await response.arrayBuffer()), id);
 }
 
-const blocked = await lookup("doubleclick.net", 0x5348);
+const blocked = await lookup("doubleclick.net", 0x5348, "GET");
 if (blocked.rcode !== 3) {
   throw new Error(`Expected doubleclick.net to return NXDOMAIN (rcode 3), got ${blocked.rcode}`);
 }
-console.log("PASS: doubleclick.net is blocked (NXDOMAIN)");
+console.log("PASS: GET blocks doubleclick.net (NXDOMAIN)");
 
-const allowed = await lookup("example.com", 0x5349);
+const allowed = await lookup("example.com", 0x5349, "POST");
 if (allowed.rcode !== 0 || allowed.answers < 1) {
-  throw new Error(`Expected example.com to resolve (NOERROR with answers), got rcode=${allowed.rcode}, answers=${allowed.answers}`);
+  throw new Error(`Expected example.com POST to resolve (NOERROR with answers), got rcode=${allowed.rcode}, answers=${allowed.answers}`);
 }
-console.log(`PASS: example.com resolves (NOERROR, ${allowed.answers} answer(s))`);
+console.log(`PASS: POST resolves example.com (NOERROR, ${allowed.answers} answer(s))`);
