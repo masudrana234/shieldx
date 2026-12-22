@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#08111f">
+  <title>ShieldX Dashboard</title><link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="shell">
+    <header><div class="brand"><span class="mark">X</span><div><b>ShieldX</b><small>DNS protection console</small></div></div><span class="tag">MVP 0.1.0</span></header>
+    <section class="hero"><p class="eyebrow">YOUR DNS. YOUR CONTROL.</p><h1>Browse with<br><em>more confidence.</em></h1><p class="intro">A lightweight DNS filtering service that blocks domains on its configured starter list.</p></section>
+    <section class="panel">
+      <div class="panel-head"><div><small>SERVICE STATUS</small><h2>Worker connection</h2></div><span id="status" class="status unknown">Not checked</span></div>
+      <label for="endpoint">Cloudflare Worker URL</label>
+      <div class="input-row"><input id="endpoint" placeholder="https://your-worker.workers.dev"><button id="check">Check</button></div>
+      <p id="result" class="muted">Enter your deployed Worker base URL to check its health endpoint.</p>
+      <div class="endpoint"><small>DNS-over-HTTPS endpoint</small><code id="doh">https://YOUR-WORKER.workers.dev/dns-query</code><button id="copy">Copy endpoint</button></div>
+    </section>
+    <section class="notice"><b>Important</b><p>ShieldX is an experimental DNS filter, not antivirus software. The starter blocklist is small. The Android companion app does not create a VPN or filter all device traffic.</p></section>
+    <footer>ShieldX · Experimental project · Use additional security layers</footer>
+  </main><script src="app.js"></script>
+</body></html>
