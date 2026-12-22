@@ -59,7 +59,7 @@ class ShieldVpnService : VpnService() {
     private fun startTunnel() {
         val pfd = Builder()
             .setSession("ShieldX DNS")
-            .addAddress("10.77.0.1", 32)
+            .addAddress("10.77.0.1", 30)
             .addDnsServer("10.77.0.2")
             // Only route the synthetic DNS server address through this VPN.
             .addRoute("10.77.0.2", 32)
@@ -105,14 +105,22 @@ class ShieldVpnService : VpnService() {
     private fun queryDoh(dns: ByteArray): ByteArray? {
         var connection: HttpURLConnection? = null
         return try {
-            val encoded = android.util.Base64.encodeToString(dns, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
-            connection = (URL("$dohEndpoint?dns=$encoded").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5000
-                readTimeout = 5000
-                requestMethod = "GET"
+            connection = (URL(dohEndpoint).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/dns-message")
                 setRequestProperty("Accept", "application/dns-message")
+                setFixedLengthStreamingMode(dns.size)
             }
-            if (connection.responseCode != 200) null else connection.inputStream.use { it.readBytes() }
+            connection.outputStream.use { it.write(dns) }
+            if (connection.responseCode != 200 ||
+                !connection.contentType.orEmpty().lowercase().contains("application/dns-message")) {
+                null
+            } else {
+                connection.inputStream.use { it.readBytes() }
+            }
         } catch (_: Exception) {
             null
         } finally {
