@@ -87,7 +87,10 @@ async function handleDns(request, env) {
     return new Response("Malformed DNS question", { status: 400, headers: CORS });
   }
 
-  const adultEnabled = new URL(request.url).searchParams.get("adult") === "1";
+  const params = new URL(request.url).searchParams;
+  const requestedLevel = params.get("level") || (params.get("adult") === "1" ? "moderate" : "basic");
+  const level = ["basic", "moderate", "strong"].includes(requestedLevel) ? requestedLevel : "basic";
+  const adultEnabled = level !== "basic";
   const blockedByStandard = isBlocked(hostname, BLOCKED_DOMAINS);
   const blockedByAdult = adultEnabled && isBlocked(hostname, await getNsfwDomains());
 
@@ -103,9 +106,14 @@ async function handleDns(request, env) {
     });
   }
 
-  const upstream = env.UPSTREAM_DOH || (adultEnabled
-    ? "https://family.cloudflare-dns.com/dns-query"
-    : "https://cloudflare-dns.com/dns-query");
+  // CleanBrowsing applies DNS-level search/video restrictions: Adult filter
+  // enforces Google/Bing SafeSearch; Family filter additionally restricts YouTube.
+  // Do not silently downgrade a protected level to an unrestricted resolver.
+  const upstream = level === "strong"
+    ? "https://doh.cleanbrowsing.org/doh/family-filter/"
+    : level === "moderate"
+      ? "https://doh.cleanbrowsing.org/doh/adult-filter/"
+      : (env.UPSTREAM_DOH || "https://cloudflare-dns.com/dns-query");
   const upstreamResponse = await fetch(upstream, {
     method: "POST",
     headers: { "content-type": "application/dns-message", "accept": "application/dns-message" },
@@ -125,12 +133,12 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-    if (url.pathname === "/health") return json({ ok: true, service: "ShieldX DNS", version: "0.4.0" });
+    if (url.pathname === "/health") return json({ ok: true, service: "ShieldX DNS", version: "0.5.0" });
     if (url.pathname === "/") return json({
       name: "ShieldX DNS",
       status: "running",
       version: "0.4.0",
-      features: ["encrypted-dns", "ad-tracker-filter", "optional-adult-filter"],
+      features: ["encrypted-dns", "ad-tracker-filter", "adult-filter", "google-bing-safesearch", "youtube-restricted-mode"],
       blockedDomainCount: BLOCKED_DOMAINS.size
     });
     if (url.pathname === "/dns-query" && ["GET", "POST"].includes(request.method)) {
