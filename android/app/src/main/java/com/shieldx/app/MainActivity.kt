@@ -1,19 +1,17 @@
 package com.shieldx.app
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
+import android.content.Intent
 import android.graphics.Color
+import android.net.VpnService
 import android.os.Bundle
-import android.view.Gravity
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
+    private val requestVpn = 7702
     private val dark = Color.rgb(8, 17, 31)
     private val mint = Color.rgb(84, 224, 189)
 
@@ -21,61 +19,55 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = dark
         window.navigationBarColor = dark
-
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
             setPadding(28, 48, 28, 28)
             setBackgroundColor(dark)
         }
-        fun text(value: String, size: Float, color: Int, bold: Boolean = false): TextView =
+        fun label(value: String, size: Float, color: Int, bold: Boolean = false) =
             TextView(this).apply {
-                text = value
-                textSize = size
-                setTextColor(color)
+                text = value; textSize = size; setTextColor(color)
                 if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
-                gravity = Gravity.CENTER
+                setPadding(0, 12, 0, 12)
             }
-
-        root.addView(text("SHIELDX", 30f, mint, true))
-        root.addView(text("DNS protection companion", 15f, Color.LTGRAY))
-        root.addView(text(
-            "Copy your deployed ShieldX DNS-over-HTTPS endpoint into a compatible DoH client.",
+        root.addView(label("SHIELDX", 30f, mint, true))
+        root.addView(label("DNS protection · experimental", 16f, Color.LTGRAY))
+        root.addView(label(
+            "ShieldX routes IPv4 DNS requests (UDP/53) through its encrypted DNS-over-HTTPS service. Other traffic is not filtered by this prototype.",
             15f, Color.WHITE
-        ).apply { setPadding(0, 28, 0, 24) })
-
-        val endpoint = EditText(this).apply {
-            hint = "https://your-worker.workers.dev/dns-query"
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-            setSingleLine(true)
-            textSize = 14f
-            setPadding(14, 14, 14, 14)
-        }
-        root.addView(endpoint, LinearLayout.LayoutParams(-1, -2))
-
-        val copy = Button(this).apply {
-            text = "COPY DNS ENDPOINT"
-            setTextColor(dark)
-            setBackgroundColor(mint)
+        ))
+        val start = Button(this).apply {
+            text = "ENABLE DNS PROTECTION"
             setOnClickListener {
-                val value = endpoint.text.toString().trim()
-                if (!value.startsWith("https://") || !value.endsWith("/dns-query")) {
-                    Toast.makeText(this@MainActivity, "Enter a valid HTTPS /dns-query URL", Toast.LENGTH_LONG).show()
-                } else {
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("ShieldX DoH endpoint", value))
-                    Toast.makeText(this@MainActivity, "Endpoint copied", Toast.LENGTH_SHORT).show()
-                }
+                val permission = VpnService.prepare(this@MainActivity)
+                if (permission != null) startActivityForResult(permission, requestVpn)
+                else startVpn()
             }
         }
-        root.addView(copy, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 18 })
-
-        root.addView(text(
-            "Note: This companion app does not run a VPN or filter all phone traffic. Android Private DNS uses DNS-over-TLS; this endpoint requires a DoH-compatible client.",
+        root.addView(start)
+        root.addView(Button(this).apply {
+            text = "STOP PROTECTION"
+            setOnClickListener {
+                startService(Intent(this@MainActivity, ShieldVpnService::class.java).setAction(ShieldVpnService.ACTION_STOP))
+                Toast.makeText(this@MainActivity, "ShieldX stop requested", Toast.LENGTH_SHORT).show()
+            }
+        })
+        root.addView(label(
+            "Limitations: IPv4 UDP DNS only. IPv6, TCP DNS, DNS-over-TLS from apps, and non-DNS ad blocking are not covered. If the DNS service is unreachable, DNS queries may time out. This is a prototype, not antivirus software.",
             13f, Color.LTGRAY
-        ).apply { setPadding(0, 28, 0, 0) })
-
+        ))
         setContentView(root)
+    }
+
+    @Deprecated("Deprecated in Android API; retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == requestVpn && resultCode == RESULT_OK) startVpn()
+    }
+
+    private fun startVpn() {
+        val intent = Intent(this, ShieldVpnService::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        Toast.makeText(this, "ShieldX DNS protection started", Toast.LENGTH_LONG).show()
     }
 }
