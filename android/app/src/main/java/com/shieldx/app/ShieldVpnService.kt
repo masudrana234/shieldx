@@ -150,8 +150,12 @@ class ShieldVpnService : VpnService() {
                     !connection.contentType.orEmpty().lowercase().contains("application/dns-message")) {
                     continue
                 }
-                val response = connection.inputStream.use { it.readBytes() }
-                if (response.size < 12) continue
+                val rawResponse = connection.inputStream.use { it.readBytes() }
+                if (rawResponse.size < 12) continue
+                // SafeSearch/Restricted Mode are DNS-enforced mappings. Keep their
+                // DNS cache lifetime short so switching to Standard or stopping
+                // ShieldX releases the mapping quickly on the next DNS refresh.
+                val response = if (level == "basic") rawResponse else clampDnsTtls(rawResponse, 5)
 
                 prefs.edit().putLong("queries", prefs.getLong("queries", 0) + 1).apply()
                 if (connection.getHeaderField("X-ShieldX-Blocked") == "1") {
@@ -179,6 +183,70 @@ class ShieldVpnService : VpnService() {
         }.sortedByDescending { it.second.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }
             .firstOrNull()?.first ?: throw IllegalStateException("No underlying network")
         return underlying.openConnection(URL(endpoint)) as HttpURLConnection
+    }
+
+    private fun clampDnsTtls(message: ByteArray, maxTtlSeconds: Int): ByteArray {
+        val out = message.copyOf()
+        if (out.size < 12) return out
+        fun read16(offset: Int): Int {
+            if (offset < 0 || offset + 2 > out.size) throw IllegalArgumentException("DNS bounds")
+            return ((out[offset].toInt() and 0xff) shl 8) or (out[offset + 1].toInt() and 0xff)
+        }
+        fun skipName(start: Int): Int {
+            var p = start
+            var jumped = false
+            var resume = -1
+            var hops = 0
+            while (p < out.size && hops++ < 128) {
+                val len = out[p].toInt() and 0xff
+                if (len == 0) return if (jumped) resume else p + 1
+                if ((len and 0xc0) == 0xc0) {
+                    if (p + 1 >= out.size) throw IllegalArgumentException("DNS pointer")
+                    val pointer = ((len and 0x3f) shl 8) or (out[p + 1].toInt() and 0xff)
+                    if (pointer >= out.size) throw IllegalArgumentException("DNS pointer range")
+                    if (!jumped) resume = p + 2
+                    jumped = true
+                    p = pointer
+                } else {
+                    if ((len and 0xc0) != 0 || p + 1 + len > out.size) throw IllegalArgumentException("DNS label")
+                    p += 1 + len
+                }
+            }
+            throw IllegalArgumentException("DNS name loop")
+        }
+        return try {
+            var p = 12
+            val qd = read16(4)
+            val counts = intArrayOf(read16(6), read16(8), read16(10))
+            repeat(qd) {
+                p = skipName(p)
+                if (p + 4 > out.size) throw IllegalArgumentException("DNS question")
+                p += 4
+            }
+            for (count in counts) {
+                repeat(count) {
+                    p = skipName(p)
+                    if (p + 10 > out.size) throw IllegalArgumentException("DNS RR")
+                    val ttlOffset = p + 4
+                    val ttl = ((out[ttlOffset].toLong() and 0xff) shl 24) or
+                        ((out[ttlOffset + 1].toLong() and 0xff) shl 16) or
+                        ((out[ttlOffset + 2].toLong() and 0xff) shl 8) or
+                        (out[ttlOffset + 3].toLong() and 0xff)
+                    if (ttl > maxTtlSeconds) {
+                        out[ttlOffset] = 0
+                        out[ttlOffset + 1] = 0
+                        out[ttlOffset + 2] = 0
+                        out[ttlOffset + 3] = maxTtlSeconds.toByte()
+                    }
+                    val rdLength = read16(p + 8)
+                    p += 10 + rdLength
+                    if (p > out.size) throw IllegalArgumentException("DNS RDATA")
+                }
+            }
+            out
+        } catch (_: Exception) {
+            message
+        }
     }
 
     private fun buildUdpResponse(original: ByteArray, ihl: Int, srcPort: Int, dstPort: Int, dns: ByteArray): ByteArray {
