@@ -8,7 +8,6 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
-import androidx.core.app.NotificationCompat
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -47,12 +46,13 @@ class ShieldVpnService : VpnService() {
             this, 1, Intent(this, ShieldVpnService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, channelId)
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channelId) else Notification.Builder(this)
+        return builder
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("ShieldX DNS protection")
             .setContentText("DNS filtering prototype is active")
             .setOngoing(true)
-            .addAction(0, "Stop", stopIntent)
+            .addAction(Notification.Action.Builder(null, "Stop", stopIntent).build())
             .build()
     }
 
@@ -90,7 +90,7 @@ class ShieldVpnService : VpnService() {
         val version = (packet[0].toInt() ushr 4) and 0x0f
         val ihl = (packet[0].toInt() and 0x0f) * 4
         if (version != 4 || ihl < 20 || packet.size < ihl + 8) return null
-        if (packet[9].toInt() and 0xff != 17) return null // UDP only
+        if ((packet[9].toInt() and 0xff) != 17) return null // UDP only
         val udpOffset = ihl
         val srcPort = u16(packet, udpOffset)
         val dstPort = u16(packet, udpOffset + 2)
