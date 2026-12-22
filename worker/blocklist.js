@@ -6,14 +6,13 @@ export const BLOCKED_DOMAINS = new Set([
   "googleadservices.com",
   "adservice.google.com",
   "adnxs.com",
-  " an.yandex.ru".trim(),
+  "an.yandex.ru",
   "outbrain.com",
-  "taboola.com",
-  "malware.testing.google.test"
+  "taboola.com"
 ]);
 
 export function normalizeHostname(hostname = "") {
-  return hostname.toLowerCase().trim().replace(/\\.$/, "");
+  return hostname.toLowerCase().trim().replace(/\.$/, "");
 }
 
 export function isBlocked(hostname, blocklist = BLOCKED_DOMAINS) {
