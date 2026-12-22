@@ -1,0 +1,6 @@
+name = "shieldx-dns"
+main = "worker/index.js"
+compatibility_date = "2026-12-22"
+
+[vars]
+UPSTREAM_DOH = "https://cloudflare-dns.com/dns-query"
